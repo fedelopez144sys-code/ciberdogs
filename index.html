@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CYBERDOGS://3D</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=VT323&family=Press+Start+2P&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --phosphor: #ffb000;        /* ámbar fósforo */
+    --phosphor-dim: #8a5e00;
+    --acid: #39ff14;            /* verde terminal */
+    --hot: #ff2975;             /* magenta neón */
+    --cyan: #00e5ff;
+    --crt-bg: #050208;
+    --panel: rgba(10, 4, 18, 0.92);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #000; }
+  body { font-family: 'VT323', monospace; color: var(--phosphor); cursor: crosshair; }
+
+  #game-canvas { position: fixed; inset: 0; display: block; }
+
+  /* ============ CAPA CRT ============ */
+  .crt::before {
+    content: ""; position: fixed; inset: 0; z-index: 90; pointer-events: none;
+    background: repeating-linear-gradient(
+      to bottom, rgba(0,0,0,0) 0px, rgba(0,0,0,0) 2px,
+      rgba(0,0,0,0.22) 3px, rgba(0,0,0,0.22) 4px);
+    mix-blend-mode: multiply;
+  }
+  .crt::after {
+    content: ""; position: fixed; inset: 0; z-index: 91; pointer-events: none;
+    background: radial-gradient(ellipse at center,
+      rgba(0,0,0,0) 55%, rgba(0,0,0,0.55) 100%);
+  }
+  #flicker {
+    position: fixed; inset: 0; z-index: 92; pointer-events: none;
+    background: rgba(180, 255, 200, 0.025);
+    animation: flick 0.12s steps(2) infinite;
+  }
+  @keyframes flick { 50% { opacity: 0.4; } }
+
+  /* daño: flash rojo */
+  #damage-vignette {
+    position: fixed; inset: 0; z-index: 80; pointer-events: none; opacity: 0;
+    background: radial-gradient(ellipse at center, rgba(255,0,40,0) 40%, rgba(255,0,40,0.55) 100%);
+    transition: opacity 0.35s ease-out;
+  }
+
+  /* ============ HUD ============ */
+  #hud {
+    position: fixed; inset: 0; z-index: 50; pointer-events: none;
+    display: none; padding: 18px 26px;
+    text-shadow: 0 0 6px currentColor;
+  }
+  #hud.active { display: block; }
+  .hud-row { display: flex; justify-content: space-between; align-items: flex-start; }
+  .hud-block { font-size: 30px; line-height: 1.05; letter-spacing: 1px; }
+  .hud-label { font-size: 17px; color: var(--phosphor-dim); display: block; }
+  #hp-bar { width: 220px; height: 16px; border: 2px solid var(--phosphor-dim); margin-top: 4px;
+            background: rgba(0,0,0,0.5); }
+  #hp-fill { height: 100%; width: 100%; background: var(--acid);
+             box-shadow: 0 0 10px var(--acid); transition: width 0.15s; }
+  #hp-fill.low { background: var(--hot); box-shadow: 0 0 12px var(--hot); }
+  #cash-hud { color: var(--acid); }
+  #ammo-hud { color: var(--cyan); text-align: right; }
+  #weapon-hud { color: var(--phosphor); text-align: right; }
+  #objective-hud {
+    position: fixed; top: 18px; left: 50%; transform: translateX(-50%);
+    font-size: 22px; color: var(--hot); text-align: center;
+  }
+  #msg-feed {
+    position: fixed; bottom: 92px; left: 26px; font-size: 22px;
+    color: var(--acid); text-shadow: 0 0 6px var(--acid);
+  }
+  #msg-feed div { animation: msgfade 3.2s forwards; }
+  @keyframes msgfade { 0%{opacity:1} 70%{opacity:1} 100%{opacity:0} }
+  #hud-bottom {
+    position: fixed; bottom: 18px; left: 26px; right: 26px;
+    display: flex; justify-content: space-between; align-items: flex-end;
+  }
+
+  /* ============ PANTALLAS ============ */
+  .screen {
+    position: fixed; inset: 0; z-index: 60; display: none;
+    align-items: center; justify-content: center; flex-direction: column;
+    background: var(--crt-bg);
+  }
+  .screen.active { display: flex; }
+  .screen .inner {
+    width: min(820px, 92vw); border: 3px double var(--phosphor-dim);
+    background: var(--panel); padding: 34px 44px;
+    box-shadow: 0 0 40px rgba(255,176,0,0.12), inset 0 0 60px rgba(0,0,0,0.6);
+  }
+
+  .ascii-logo {
+    font-family: 'Press Start 2P', monospace;
+    font-size: clamp(20px, 4.4vw, 44px);
+    color: var(--hot); text-shadow: 3px 3px 0 var(--cyan), 0 0 22px var(--hot);
+    letter-spacing: 4px; text-align: center;
+    animation: logo-jitter 4s steps(1) infinite;
+  }
+  @keyframes logo-jitter {
+    0%, 93%, 100% { transform: none; }
+    94% { transform: translateX(2px) skewX(2deg); text-shadow: -3px 0 0 var(--cyan), 3px 0 0 var(--hot); }
+    96% { transform: translateX(-2px); }
+  }
+  .ascii-sub {
+    text-align: center; color: var(--acid); font-size: 24px; margin-top: 10px;
+    text-shadow: 0 0 8px var(--acid);
+  }
+  .dosline { color: var(--phosphor-dim); font-size: 20px; margin-top: 26px; }
+  .dosline b { color: var(--phosphor); }
+  .blink { animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  .menu-list { list-style: none; margin-top: 30px; font-size: 30px; }
+  .menu-list li { padding: 6px 14px; color: var(--phosphor); }
+  .menu-list li.sel { background: var(--phosphor); color: #1a0a00; text-shadow: none; }
+  .menu-list li.sel::before { content: "► "; }
+  .keys-help { margin-top: 34px; font-size: 19px; color: var(--phosphor-dim); line-height: 1.5; }
+  .keys-help span { color: var(--cyan); }
+
+  /* ====== TIENDA / BRIEFING ====== */
+  h2.shop-title {
+    font-family: 'Press Start 2P', monospace; font-size: 20px; color: var(--cyan);
+    text-shadow: 0 0 14px var(--cyan); margin-bottom: 6px;
+  }
+  .shop-cash { font-size: 26px; color: var(--acid); margin-bottom: 18px; }
+  table.shop { width: 100%; border-collapse: collapse; font-size: 24px; }
+  table.shop td { padding: 5px 10px; border-bottom: 1px solid rgba(255,176,0,0.15); }
+  table.shop tr.sel td { background: var(--phosphor); color: #1a0a00; }
+  table.shop tr.sel td:first-child::before { content: "► "; }
+  table.shop td.price { text-align: right; color: var(--acid); }
+  table.shop tr.sel td.price { color: #053b00; }
+  table.shop td.owned { color: var(--cyan); text-align: right; }
+  .briefing-text { font-size: 22px; color: var(--phosphor); line-height: 1.45; margin-top: 14px; }
+  .briefing-text em { color: var(--hot); font-style: normal; }
+
+  .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 30px;
+               font-size: 26px; margin-top: 18px; }
+  .stat-grid .v { color: var(--acid); text-align: right; }
+
+  .gameover-title {
+    font-family: 'Press Start 2P', monospace; font-size: clamp(22px, 5vw, 46px);
+    color: var(--hot); text-shadow: 0 0 30px var(--hot); text-align: center;
+    animation: logo-jitter 2.5s steps(1) infinite;
+  }
+  .win-title { color: var(--acid); text-shadow: 0 0 30px var(--acid); }
+
+  #boot-screen { background: #000; z-index: 70; }
+  #boot-text { font-size: 22px; color: var(--acid); white-space: pre-wrap;
+               width: min(700px, 90vw); text-shadow: 0 0 6px var(--acid); }
+</style>
+</head>
+<body class="crt">
+  <canvas id="game-canvas"></canvas>
+  <div id="damage-vignette"></div>
+  <div id="flicker"></div>
+
+  <!-- HUD -->
+  <div id="hud">
+    <div class="hud-row">
+      <div class="hud-block">
+        <span class="hud-label">INTEGRIDAD</span>
+        <div id="hp-bar"><div id="hp-fill"></div></div>
+      </div>
+      <div class="hud-block" id="weapon-hud">
+        <span class="hud-label">ARMA [1-4]</span>
+        <span id="weapon-name">PISTOLA</span>
+      </div>
+    </div>
+    <div id="objective-hud"></div>
+    <div id="msg-feed"></div>
+    <div id="hud-bottom">
+      <div class="hud-block" id="cash-hud">
+        <span class="hud-label">CRÉDITOS</span>$<span id="cash-val">0</span>
+      </div>
+      <div class="hud-block" id="ammo-hud">
+        <span class="hud-label">MUNICIÓN</span><span id="ammo-val">∞</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- BOOT -->
+  <div class="screen active" id="boot-screen"><div id="boot-text"></div></div>
+
+  <!-- TITULO -->
+  <div class="screen" id="title-screen">
+    <div class="inner">
+      <div class="ascii-logo">CYBERDOGS<br>//3D</div>
+      <div class="ascii-sub">≡ PERROS DE GUERRA CORPORATIVA ≡</div>
+      <ul class="menu-list" id="title-menu">
+        <li data-action="start" class="sel">NUEVA CAMPAÑA</li>
+        <li data-action="help">INSTRUCCIONES</li>
+      </ul>
+      <div class="keys-help" id="help-block" style="display:none">
+        <span>W A S D</span> — moverse &nbsp;|&nbsp; <span>MOUSE</span> — apuntar &nbsp;|&nbsp;
+        <span>CLICK</span> — disparar<br>
+        <span>1-4</span> — cambiar arma &nbsp;|&nbsp; <span>SHIFT</span> — correr &nbsp;|&nbsp;
+        <span>ESC</span> — pausa<br><br>
+        Liquidá a los robots de seguridad, juntá los créditos y llegá
+        al <span>PAD DE EXTRACCIÓN</span> verde. Entre misiones comprás
+        fierros en el armero clandestino.
+      </div>
+      <div class="dosline">C:\CDOGS&gt; ejecutar<span class="blink">█</span></div>
+    </div>
+  </div>
+
+  <!-- TIENDA / BRIEFING -->
+  <div class="screen" id="shop-screen">
+    <div class="inner">
+      <h2 class="shop-title" id="briefing-title">CONTRATO #01</h2>
+      <div class="briefing-text" id="briefing-text"></div>
+      <div class="shop-cash">CRÉDITOS: $<span id="shop-cash-val">0</span></div>
+      <table class="shop"><tbody id="shop-rows"></tbody></table>
+      <div class="dosline">[↑↓] elegir &nbsp; [ENTER] comprar &nbsp; [ESPACIO] iniciar misión</div>
+    </div>
+  </div>
+
+  <!-- GAME OVER / VICTORIA -->
+  <div class="screen" id="end-screen">
+    <div class="inner">
+      <div class="gameover-title" id="end-title">K.I.A.</div>
+      <div class="stat-grid" id="end-stats"></div>
+      <div class="dosline" style="margin-top:30px">[ENTER] volver al título<span class="blink">█</span></div>
+    </div>
+  </div>
+
+  <script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+  </script>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
